@@ -42,7 +42,7 @@ void goTo(BuildContext context, String route, {Object? args}) {
 }
 
 // الصفحات اللي إشعار (جهاز أو داخلي) يقدر يفتحها
-const _openable = {'/', '/read', '/issues', '/activities', '/why', '/myths', '/team', '/settings', '/notifications'};
+const _openable = {'/', '/read', '/issues', '/activities', '/download', '/why', '/myths', '/team', '/settings', '/notifications'};
 
 /// بيفتح صفحة من إشعار جهاز من غير BuildContext (عن طريق navKey بتاع التطبيق)
 void openRoute(NavigatorState nav, String? route, {int? issue}) {
@@ -66,6 +66,7 @@ String routeForPage(String page) => switch (page) {
       'team' => '/team',
       'issues' => '/issues',
       'activities' => '/activities',
+      'download' => '/download',
       'read' => '/read',
       'profile' => '/profile',
       'settings' => '/settings',
@@ -601,6 +602,9 @@ const _navItems = [
 // بيظهر في قائمة الموبايل بس (لأن الشريط السفلي مفيهوش إعدادات)
 const _settingsItem = _NavItem('الإعدادات', 'settings', '/settings');
 
+// صفحة التنزيل: في صف الهيدر لما العرض يكفي (١٢٨٠+)، وفي القائمة المنسدلة والفوتر وقائمة الحساب دايمًا
+const _downloadItem = _NavItem('حمّل التطبيق', 'download', '/download');
+
 class SiteHeader extends StatefulWidget {
   const SiteHeader({super.key, required this.page, this.progress, this.onSection});
   final String page;
@@ -626,11 +630,11 @@ class _SiteHeaderState extends State<SiteHeader> {
   Widget build(BuildContext context) {
     final pal = context.pal;
     final w = context.vw;
-    // مستويات العرض: كامل (زرار تصفّح العدد ظاهر) / من غير الزرار / قائمة منسدلة / موبايل
-    final wideNav = w >= 1000, showCta = w >= 1180, compact = w <= 760;
+    // مستويات العرض: كامل / قائمة منسدلة / موبايل
+    final wideNav = w >= 1000, compact = w <= 760;
     // على الموبايل الجرس والحساب في الشريط السفلي، فمنكرّرهمش هنا والقائمة بتشيل الصفحات اللي فيه
     final tabs = ShellInfo.bottomBarOf(context);
-    final menuItems = tabs ? [for (final it in _navItems) if (!const {'home', 'issues', 'activities'}.contains(it.page)) it, _settingsItem] : _navItems;
+    final menuItems = tabs ? [for (final it in _navItems) if (!const {'home', 'issues', 'activities'}.contains(it.page)) it, _downloadItem, _settingsItem] : <_NavItem>[..._navItems, _downloadItem];
     final top = MediaQuery.of(context).padding.top;
     // الوضع الفاتح: زجاج شفاف بنص غامق. باقي الأوضاع: أخضر غامق بنص كريمي زي ما كان
     final glass = pal.glass;
@@ -660,10 +664,6 @@ class _SiteHeaderState extends State<SiteHeader> {
     );
 
     final tools = Row(mainAxisSize: MainAxisSize.min, children: [
-      if (showCta) ...[
-        NBtn(label: 'تصفّح العدد', icon: Icons.menu_book_outlined, kind: BtnKind.coral, small: true, onTap: () => goTo(context, '/read', args: const ReaderArgs())),
-        const SizedBox(width: 10),
-      ],
       if (!tabs) ...[
         _BellButton(page: widget.page, ink: ink),
         if (!compact) ...[const SizedBox(width: 8), _ThemeButton(ink: ink)],
@@ -696,7 +696,7 @@ class _SiteHeaderState extends State<SiteHeader> {
                       logo,
                       const Spacer(),
                       if (wideNav) ...[
-                        Row(children: [for (final it in _navItems) navLink(it)]),
+                        Row(children: [for (final it in <_NavItem>[..._navItems, if (w >= 1280) _downloadItem]) navLink(it)]),
                         const SizedBox(width: 14),
                       ],
                       tools,
@@ -732,11 +732,10 @@ class _SiteHeaderState extends State<SiteHeader> {
                     decoration: BoxDecoration(border: Border(top: BorderSide(color: glass ? alpha(pal.fg, .12) : alpha(const Color(0xFFFFFFFF), .15), width: 2))),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       for (final it in menuItems) navLink(it, big: true),
-                      const SizedBox(height: 8),
-                      Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
-                        NBtn(label: 'تصفّح العدد', icon: Icons.menu_book_outlined, kind: BtnKind.coral, small: true, onTap: () => goTo(context, '/read', args: const ReaderArgs())),
-                        if (compact) _ThemeTextButton(ink: ink),
-                      ]),
+                      if (compact) ...[
+                        const SizedBox(height: 8),
+                        Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [_ThemeTextButton(ink: ink)]),
+                      ],
                     ]),
                   )
                 : const SizedBox(width: double.infinity),
@@ -875,6 +874,7 @@ class _Acct extends StatelessWidget {
           ),
         if (u == null) item('login', Icons.login, 'تسجيل الدخول / حساب جديد') else item('profile', Icons.person_outline, 'ملفي الشخصي'),
         item('notifications', Icons.notifications_none, 'الإشعارات'),
+        item('download', Icons.file_download_outlined, 'حمّل التطبيق'),
         item('settings', Icons.settings_outlined, 'الإعدادات'),
         if (u != null)
           PopupMenuItem<String>(
@@ -972,6 +972,7 @@ class SiteFooter extends StatelessWidget {
           link('خدعولك فقالوا', () => goTo(context, '/myths')),
           link('الأعداد', () => goTo(context, '/issues')),
           link('الأنشطة', () => goTo(context, '/activities')),
+          link('حمّل التطبيق', () => goTo(context, '/download')),
           link('فريق العمل', () => goTo(context, '/team')),
           link('الإشعارات', () => goTo(context, '/notifications')),
           link('الإعدادات', () => goTo(context, '/settings')),

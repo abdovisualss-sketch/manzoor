@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../data/content.dart';
+import '../services/backend.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/fx.dart';
@@ -73,8 +74,9 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
   Widget build(BuildContext context) {
     final pal = context.pal;
     final all = context.app.activities;
+    final issues = context.app.issues;
     final list = all.where((a) => _cur == 0 || a.issue == _cur).toList();
-    final chips = <MapEntry<int, String>>[const MapEntry(0, 'الكل'), for (final i in kIssues) MapEntry(i.n, 'العدد ${arNum(i.n)}')];
+    final chips = <MapEntry<int, String>>[const MapEntry(0, 'الكل'), for (final i in issues) MapEntry(i.n, 'العدد ${arNum(i.n)}')];
 
     return SiteScaffold(
       page: 'activities',
@@ -109,7 +111,7 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
               ),
               const SizedBox(height: 22),
               if (list.isEmpty)
-                _Soon(issue: _cur == 0 ? null : kIssues.where((i) => i.n == _cur).firstOrNull)
+                _Soon(issue: _cur == 0 ? null : issues.where((i) => i.n == _cur).firstOrNull)
               else
                 AutoGrid(minWidth: 270, children: [for (var i = 0; i < list.length; i++) Reveal(delayMs: (i % 3) * 80, child: _ActivityCard(list[i]))]),
               const SizedBox(height: 44),
@@ -204,7 +206,7 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
                               isExpanded: true,
                               dropdownColor: const Color(0xFFFFFAF0),
                               style: inStyle,
-                              items: [for (final i in kIssues) DropdownMenuItem(value: i.n, child: Text('العدد ${arNum(i.n)}', style: inStyle))],
+                              items: [for (final i in context.app.issues) DropdownMenuItem(value: i.n, child: Text('العدد ${arNum(i.n)}', style: inStyle))],
                               onChanged: (v) => setState(() => _issue = v ?? 1),
                             ),
                           ),
@@ -265,10 +267,41 @@ class _ActivityCard extends StatelessWidget {
     if (!ok && context.mounted) showToast(context, 'مقدرناش نفتح الرابط. جرّب تاني.');
   }
 
+  /// حذف النشاط (للمشرف بس) بعد تأكيد
+  Future<void> _delete(BuildContext context) async {
+    final app = context.app;
+    final pal = context.pal;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          backgroundColor: pal.card,
+          title: Text('حذف النشاط؟', style: headStyle(pal.fg, 24, height: 1.5)),
+          content: Text('هيتمسح «${a.title}» من العدد ${arNum(a.issue)} لكل الزوار. مينفعش ترجّعه بعد كده.', style: bodyStyle(pal.fg, 17, height: 1.7)),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text('إلغاء', style: bodyStyle(pal.fg, 16, w: FontWeight.w700, height: 1.5))),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text('احذف', style: bodyStyle(const Color(0xFFD64545), 16, w: FontWeight.w800, height: 1.5))),
+          ],
+        ),
+      ),
+    );
+    if (yes != true) return;
+    try {
+      await app.deleteActivity(a);
+      if (context.mounted) showToast(context, 'اتحذف النشاط.');
+    } on BackendException catch (e) {
+      if (!context.mounted) return;
+      showToast(context, e.code == 'forbidden' ? 'مش مسموحلك تحذف. ادخل بحساب المشرف.' : 'مقدرناش نحذف النشاط. جرّب تاني.');
+    } catch (_) {
+      if (context.mounted) showToast(context, 'مقدرناش نحذف النشاط. جرّب تاني.');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final pal = context.pal;
-    final cover = kIssues.where((i) => i.n == a.issue && i.cover != null).map((i) => i.cover!).firstOrNull;
+    final cover = context.app.issues.where((i) => i.n == a.issue && i.cover != null).map((i) => i.cover!).firstOrNull;
     Widget meta(IconData ic, String t) => Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(ic, size: 17, color: pal.muted),
           const SizedBox(width: 4),
@@ -283,7 +316,7 @@ class _ActivityCard extends StatelessWidget {
         if (cover != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 14),
-            child: ClipRRect(borderRadius: BorderRadius.circular(14), child: AspectRatio(aspectRatio: 16 / 9, child: Image.asset(cover, fit: BoxFit.cover, alignment: Alignment.topCenter, excludeFromSemantics: true))),
+            child: ClipRRect(borderRadius: BorderRadius.circular(14), child: AspectRatio(aspectRatio: 16 / 9, child: coverImage(cover, fit: BoxFit.cover, alignment: Alignment.topCenter, excludeFromSemantics: true))),
           ),
         Kicker('العدد ${arNum(a.issue)}'),
         Text(a.title, style: headStyle(pal.fg, 26.4, height: 1.45)),
@@ -298,9 +331,12 @@ class _ActivityCard extends StatelessWidget {
               Expanded(child: Text(a.steps[i], style: bodyStyle(pal.fg, 17.6))),
             ]),
           ),
-        if (a.url != null && a.url!.isNotEmpty) ...[
+        if ((a.url != null && a.url!.isNotEmpty) || context.app.canDeleteActivity(a)) ...[
           const SizedBox(height: 14),
-          NBtn(label: 'ابدأ النشاط', icon: Icons.open_in_new, kind: BtnKind.accent, small: true, onTap: () => _open(context)),
+          Wrap(spacing: 12, runSpacing: 12, children: [
+            if (a.url != null && a.url!.isNotEmpty) NBtn(label: 'ابدأ النشاط', icon: Icons.open_in_new, kind: BtnKind.accent, small: true, onTap: () => _open(context)),
+            if (context.app.canDeleteActivity(a)) NBtn(label: 'احذف النشاط', icon: Icons.delete_outline, small: true, onTap: () => _delete(context)),
+          ]),
         ],
       ]),
     );

@@ -357,11 +357,104 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   List<Activity> get activities => [...kActivities, ..._dyn];
 
   Future<void> addActivity(Activity a) async {
-    await backend.publishActivity(a);
-    _dyn.add(a);
+    final saved = await backend.publishActivity(a);
+    _dyn.add(saved);
     try {
       _setNotices(await backend.notices());
     } catch (_) {}
+    notifyListeners();
+  }
+
+  /// الحذف للمشرف بس، وللأنشطة اللي اتنشرت من التطبيق (اللي جوه kActivities بتتمسح من content.dart)
+  bool canDeleteActivity(Activity a) => canPublish && a.id != null;
+
+  Future<void> deleteActivity(Activity a) async {
+    await backend.deleteActivity(a);
+    _dyn.removeWhere((x) => x.id == a.id);
+    _notices.removeWhere((n) => n.kind == NoticeKind.activity && n.issue == a.issue && n.title == 'نشاط جديد: ${a.title}');
+    notifyListeners();
+  }
+
+  // ---------- الأعداد ----------
+  final List<Issue> _dynIssues = []; // أعداد اتنشرت من الأدمن (من قاعدة البيانات)
+
+  /// الأعداد اللي جوه الكود (kIssues)، وكل عدد اتنشر من الأدمن بيحل محل العدد اللي بنفس الرقم
+  List<Issue> get issues {
+    final remote = {for (final i in _dynIssues) i.n: i};
+    final extra = _dynIssues.where((i) => !kIssues.any((k) => k.n == i.n)).toList()..sort((a, b) => a.n.compareTo(b.n));
+    return [for (final i in kIssues) remote[i.n] ?? i, ...extra];
+  }
+
+  /// رفع الأعداد للمشرف بس، ومحتاج سيرفر (Supabase)
+  bool get canManageIssues => backend.remote && canPublish;
+
+  Future<void> addIssue(IssueUpload u) async {
+    final saved = await backend.publishIssue(u);
+    _dynIssues
+      ..removeWhere((x) => x.n == saved.n)
+      ..add(saved);
+    try {
+      _setNotices(await backend.notices());
+    } catch (_) {}
+    notifyListeners();
+  }
+
+  /// حذف عدد منشور من الأدمن (الصف + ملفاته). لو فيه عدد بنفس الرقم جوه الكود (kIssues) بيرجع يظهر مكانه.
+  Future<void> deleteIssue(Issue issue) async {
+    await backend.deleteIssue(issue);
+    _dynIssues.removeWhere((x) => x.n == issue.n);
+    // إشعار «العدد نزل» بيتحذف من السيرفر (issues_cleanup.sql)، فبنشيله من القايمة هنا كمان
+    _notices.removeWhere((n) => n.kind == NoticeKind.issue && n.issue == issue.n);
+    notifyListeners();
+  }
+
+  /// تعديل العدد: الاسم والتاريخ، ولو معاه pdf أو cover بيتستبدلوا. العدد اللي جوه الكود بيتحوّل لعدد عادي (لازم pdf).
+  Future<void> updateIssue({required int n, required String title, required String date, UploadFile? pdf, UploadFile? cover}) async {
+    await backend.updateIssue(n: n, title: title, date: date, pdf: pdf, cover: cover);
+    try {
+      final iss = await backend.issues().timeout(const Duration(seconds: 8));
+      _dynIssues
+        ..clear()
+        ..addAll(iss);
+    } catch (_) {} // التعديل اتحفظ، والقايمة هتتحدّث في أول refresh
+    notifyListeners();
+  }
+
+  // ---------- معتقدات «خدعولك فقالوا» ----------
+  final List<Myth> _dynMyths = []; // معتقدات اتضافت أو اتعدّلت أو اتخبّت من الأدمن (من قاعدة البيانات)
+
+  /// إضافة وتعديل وحذف المعتقدات والصور للمشرف بس، ومحتاج سيرفر (Supabase)
+  bool get canManageMyths => backend.remote && canPublish;
+
+  /// معتقدات عدد معيّن: اللي جوه الكود (بعد ما الأدمن يعدّلها أو يخبّيها) وبعدهم اللي اتضافت من الأدمن
+  List<Myth> mythsFor(int issue) {
+    final builtin = kMythsByIssue[issue] ?? const <Myth>[];
+    final out = <Myth>[];
+    for (var i = 0; i < builtin.length; i++) {
+      final slot = '$issue:$i';
+      final over = _dynMyths.where((m) => m.slot == slot).firstOrNull;
+      if (over == null) {
+        out.add(builtin[i].inSlot(issue, slot));
+      } else if (!over.hidden) {
+        out.add(over);
+      }
+    }
+    out.addAll(_dynMyths.where((m) => m.issue == issue && m.slot == null && !m.hidden));
+    return out;
+  }
+
+  Future<void> saveMyth(Myth m, {UploadFile? newImage, bool removeImage = false}) async {
+    final saved = await backend.saveMyth(m, newImage: newImage, removeImage: removeImage);
+    _dynMyths
+      ..removeWhere((x) => x.id == saved.id || (saved.slot != null && x.slot == saved.slot))
+      ..add(saved);
+    notifyListeners();
+  }
+
+  Future<void> deleteMyth(Myth m) async {
+    final hidden = await backend.deleteMyth(m);
+    _dynMyths.removeWhere((x) => (m.id != null && x.id == m.id) || (m.slot != null && x.slot == m.slot));
+    if (hidden != null) _dynMyths.add(hidden);
     notifyListeners();
   }
 
@@ -412,6 +505,22 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     _setNotices([n]);
     if (_notifyOn && notifyKind(n.kind)) incoming.value = n;
     notifyListeners();
+    if (backend.remote && (n.kind == NoticeKind.issue || n.kind == NoticeKind.activity)) unawaited(_reloadContent());
+  }
+
+  /// إشعار عدد/نشاط جديد وصل: هات الأعداد والأنشطة من السيرفر عشان تظهر من غير ما التطبيق يتقفل ويتفتح
+  Future<void> _reloadContent() async {
+    try {
+      final acts = await backend.activities().timeout(const Duration(seconds: 8));
+      final iss = await backend.issues().timeout(const Duration(seconds: 8));
+      _dyn
+        ..clear()
+        ..addAll(acts);
+      _dynIssues
+        ..clear()
+        ..addAll(iss);
+      notifyListeners();
+    } catch (_) {}
   }
 
   /// بيحمّل الإشعارات والأنشطة من الـbackend ويبدأ الاستقبال اللحظي. بيتنادى مرة عند التشغيل.
@@ -425,6 +534,18 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
         ..clear()
         ..addAll(acts);
     } catch (_) {}
+    try {
+      final iss = await backend.issues().timeout(const Duration(seconds: 8));
+      _dynIssues
+        ..clear()
+        ..addAll(iss);
+    } catch (_) {}
+    try {
+      final ms = await backend.myths().timeout(const Duration(seconds: 8));
+      _dynMyths
+        ..clear()
+        ..addAll(ms);
+    } catch (_) {} // لو جدول myths لسه ما اتعملش (admin_myths.sql) بنكمّل بمعتقدات الكود
     notifyListeners();
     _live ??= backend.liveNotices().listen(receive, onError: (_) {});
     await refreshSubscription();

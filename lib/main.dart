@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 import 'app_state.dart';
 import 'config.dart';
 import 'screens/activities_screen.dart';
+import 'screens/download_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/issues_screen.dart';
 import 'screens/login_screen.dart';
@@ -25,6 +26,9 @@ import 'services/supabase_backend.dart';
 import 'widgets/app_shell.dart';
 import 'widgets/common.dart';
 
+/// حالة الربط بقاعدة البيانات، بتظهر في اسم التاب بالمتصفح
+enum BackendLink { local, failed, online }
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = await SharedPreferences.getInstance();
@@ -32,13 +36,16 @@ Future<void> main() async {
   // من غير مفاتيح Supabase (lib/config.dart): كل حاجة محلية. معاها: حسابات وإشعارات واشتراك حقيقيين.
   AuthService auth = LocalAuthService(prefs);
   Backend backend = LocalBackend(prefs);
+  var link = BackendLink.local; // محلي = مفيش مفاتيح في config.dart
   if (kBackendOn) {
     try {
       await Supabase.initialize(url: kSupabaseUrl, publishableKey: kSupabaseAnonKey);
       auth = SupabaseAuthService();
       backend = SupabaseBackend();
+      link = BackendLink.online;
     } catch (e) {
       debugPrint('Supabase مش شغّال، هنكمّل محلي: $e');
+      link = BackendLink.failed;
     }
   }
 
@@ -49,7 +56,7 @@ Future<void> main() async {
     final nav = controller.navKey.currentState;
     if (nav != null) openRoute(nav, route, issue: issue);
   };
-  runApp(ManzourApp(controller: controller));
+  runApp(ManzourApp(controller: controller, link: link));
   unawaited(controller.refresh()); // إشعارات + أنشطة + استقبال لحظي
 }
 
@@ -61,11 +68,19 @@ class _AppScroll extends MaterialScrollBehavior {
 }
 
 class ManzourApp extends StatelessWidget {
-  const ManzourApp({super.key, required this.controller});
+  const ManzourApp({super.key, required this.controller, this.link = BackendLink.local});
   final AppController controller;
+  final BackendLink link;
+
+  /// اسم التاب: بيقولك التطبيق متوصل بقاعدة البيانات ولا شغّال محلي
+  String get _title => switch (link) {
+        BackendLink.online => 'منظور ● متصل',
+        BackendLink.failed => 'منظور ⚠ فشل الاتصال',
+        BackendLink.local => 'منظور ○ محلي',
+      };
 
   /// المسارات المعروفة (أي حاجة غيرها بتفتح الرئيسية، فالشريط بيعتبرها «/»)
-  static const _known = {'/', '/login', '/read', '/why', '/myths', '/team', '/issues', '/activities', '/profile', '/settings', '/notifications', '/subscribed'};
+  static const _known = {'/', '/login', '/read', '/why', '/myths', '/team', '/issues', '/activities', '/download', '/profile', '/settings', '/notifications', '/subscribed'};
 
   Route<void> _route(RouteSettings s) {
     // الاسم ممكن يجي معاه باراميترات (من لينكات الإيميل): /subscribed?s=confirmed
@@ -86,6 +101,8 @@ class ManzourApp extends StatelessWidget {
         page = const IssuesScreen();
       case '/activities':
         page = const ActivitiesScreen();
+      case '/download':
+        page = const DownloadScreen();
       case '/profile':
         page = const ProfileScreen();
       case '/settings':
@@ -119,7 +136,7 @@ class ManzourApp extends StatelessWidget {
         final app = AppScope.of(context);
         final pal = app.pal;
         return MaterialApp(
-          title: 'منظور — مجلة العدد الأول',
+          title: _title,
           debugShowCheckedModeBanner: false,
           locale: const Locale('ar'),
           supportedLocales: const [Locale('ar')],

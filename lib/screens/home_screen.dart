@@ -129,9 +129,10 @@ class _HeroState extends State<_Hero> {
         child: Padding(
           padding: const EdgeInsets.only(top: 2),
           child: Wrap(spacing: 14, runSpacing: 14, children: [
-            NBtn(label: 'اقرأ العدد هنا', icon: Icons.menu_book_outlined, kind: BtnKind.yellow, onTap: () => goTo(context, '/read', args: const ReaderArgs())),
-            NBtn(label: 'نزّل العدد PDF', icon: Icons.file_download_outlined, kind: BtnKind.coral, onTap: () => downloadIssue(context, kIssues.first)),
-            NBtn(label: 'ليه منظور؟', kind: BtnKind.outline, outlineColor: ink, onTap: widget.onWhy),
+            NBtn(label: 'ليه منظور؟', icon: Icons.lightbulb_outline, kind: BtnKind.yellow, onTap: widget.onWhy),
+            NBtn(label: 'خدعولك فقالوا', icon: Icons.flip_outlined, kind: BtnKind.coral, onTap: () => goTo(context, '/myths')),
+            NBtn(label: 'الأنشطة', kind: BtnKind.outline, outlineColor: ink, onTap: () => goTo(context, '/activities')),
+            NBtn(label: 'الفريق', kind: BtnKind.outline, outlineColor: ink, onTap: () => goTo(context, '/team')),
           ]),
         ),
       ),

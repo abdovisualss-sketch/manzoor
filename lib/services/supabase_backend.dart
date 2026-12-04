@@ -135,22 +135,288 @@ class SupabaseBackend implements Backend {
   @override
   Future<List<Activity>> activities() async {
     final rows = await _client.from('activities').select().order('created_at', ascending: true);
-    return [
-      for (final r in rows)
-        Activity(
-          issue: (r['issue'] as num).toInt(),
-          title: r['title'] as String,
-          time: r['time_text'] as String,
-          materials: r['materials'] as String,
-          steps: (r['steps'] as List).map((e) => e.toString()).toList(),
-        ),
-    ];
+    return [for (final r in rows) Activity.fromRow(Map<String, dynamic>.from(r))];
   }
 
   // الإدخال مسموح للمشرفين بس (سياسة RLS)، والـtrigger بيعمل إشعار لوحده
   @override
-  Future<void> publishActivity(Activity a) async {
-    await _client.from('activities').insert({'issue': a.issue, 'title': a.title, 'time_text': a.time, 'materials': a.materials, 'steps': a.steps});
+  Future<Activity> publishActivity(Activity a) async {
+    final row = await _client
+        .from('activities')
+        .insert({'issue': a.issue, 'title': a.title, 'time_text': a.time, 'materials': a.materials, 'steps': a.steps, 'kind': a.kind.name, 'url': a.url})
+        .select()
+        .single();
+    return Activity.fromRow(Map<String, dynamic>.from(row));
+  }
+
+  // الحذف للمشرف بس. لو الحساب مش مشرف، Supabase بيرجّع صفر صفوف من غير error، فبنتأكد إن صف اتمسح فعلًا
+  @override
+  Future<void> deleteActivity(Activity a) async {
+    final id = a.id;
+    if (id == null) throw const BackendException('builtin');
+    try {
+      final rows = await _client.from('activities').delete().eq('id', id).select('id');
+      if (rows.isEmpty) throw const BackendException('forbidden');
+    } on sb.PostgrestException catch (e) {
+      throw BackendException(e.code == '42501' ? 'forbidden' : 'unknown');
+    }
+  }
+
+  @override
+  Future<List<Issue>> issues() async {
+    final rows = await _client.from('issues').select().order('n', ascending: true);
+    return [for (final r in rows) Issue.fromRow(Map<String, dynamic>.from(r))];
+  }
+
+  static const _pdfMax = 50 * 1024 * 1024, _coverMax = 10 * 1024 * 1024;
+
+  bool _denied(Object e) {
+    final s = e.toString().toLowerCase();
+    return s.contains('row-level security') || s.contains('unauthorized') || s.contains('403') || s.contains('401');
+  }
+
+  // الرفع لـ Storage (bucket اسمه issues) والصف في جدول issues: الاتنين للمشرف بس (سياسات RLS في admin_features.sql).
+  // رفع رقم عدد موجود بيستبدل ملفاته وبياناته من غير إشعار جديد.
+  @override
+  Future<Issue> publishIssue(IssueUpload u) async {
+    if (u.pdf.ext != 'pdf') throw const BackendException('type');
+    if (u.pdf.bytes.lengthInBytes > _pdfMax) throw const BackendException('size');
+    final cov = u.cover;
+    String? coverExt, coverMime;
+    if (cov != null) {
+      switch (cov.ext) {
+        case 'jpg' || 'jpeg':
+          coverExt = 'jpg';
+          coverMime = 'image/jpeg';
+        case 'png':
+          coverExt = 'png';
+          coverMime = 'image/png';
+        case 'webp':
+          coverExt = 'webp';
+          coverMime = 'image/webp';
+        default:
+          throw const BackendException('type');
+      }
+      if (cov.bytes.lengthInBytes > _coverMax) throw const BackendException('size');
+    }
+    final store = _client.storage.from('issues');
+    final stamp = DateTime.now().millisecondsSinceEpoch; // بيكسر كاش الرابط لو العدد اتستبدل
+    try {
+      final pdfPath = 'issue-${u.n}/manzour-issue-${u.n}.pdf';
+      await store.uploadBinary(pdfPath, u.pdf.bytes, fileOptions: const sb.FileOptions(contentType: 'application/pdf', upsert: true));
+      final row = <String, dynamic>{'n': u.n, 'title': u.title, 'date_text': u.date, 'pdf_url': '${store.getPublicUrl(pdfPath)}?v=$stamp'};
+      if (cov != null) {
+        final coverPath = 'issue-${u.n}/cover.$coverExt';
+        await store.uploadBinary(coverPath, cov.bytes, fileOptions: sb.FileOptions(contentType: coverMime, upsert: true));
+        row['cover_url'] = '${store.getPublicUrl(coverPath)}?v=$stamp'; // من غير غلاف جديد بنسيب القديم زي ما هو
+      }
+      final saved = await _client.from('issues').upsert(row).select().single();
+      return Issue.fromRow(Map<String, dynamic>.from(saved));
+    } on BackendException {
+      rethrow;
+    } catch (e) {
+      throw BackendException(_denied(e) ? 'forbidden' : 'unknown');
+    }
+  }
+
+  // ---------- حذف وتعديل الأعداد المنشورة ----------
+  // مسار الملف جوه bucket «issues» من رابطه العام:
+  // https://xxx.supabase.co/storage/v1/object/public/issues/<path>
+  String? _issuePath(String? url) {
+    if (url == null) return null;
+    const marker = '/object/public/issues/';
+    final i = url.indexOf(marker);
+    if (i < 0) return null;
+    return Uri.decodeComponent(url.substring(i + marker.length).split('?').first);
+  }
+
+  @override
+  Future<void> deleteIssue(Issue issue) async {
+    try {
+      // لو RLS رفض، Supabase بيرجّع صفوف فاضية من غير error، فبنتأكد إن الصف اتمسح فعلًا
+      final rows = await _client.from('issues').delete().eq('n', issue.n).select();
+      if (rows.isEmpty) throw const BackendException('forbidden');
+      final paths = [_issuePath(issue.pdf), _issuePath(issue.cover)].whereType<String>().toList();
+      if (paths.isNotEmpty) {
+        try {
+          await _client.storage.from('issues').remove(paths);
+        } catch (_) {} // ملف يتيم مش مشكلة، المهم الصف اتمسح
+      }
+    } on BackendException {
+      rethrow;
+    } on sb.PostgrestException catch (e) {
+      throw BackendException(e.code == '42501' ? 'forbidden' : 'unknown');
+    }
+  }
+
+  // تعديل عدد: الاسم والتاريخ، ولو معاه pdf أو cover بيتستبدلوا في Storage.
+  // عدد جوه الكود (مالوش صف في القاعدة) لازم pdf معاه، وبيتحفظ بعلامة silent عشان مفيش إشعار ولا إيميل للمشتركين.
+  @override
+  Future<void> updateIssue({required int n, required String title, required String date, UploadFile? pdf, UploadFile? cover}) async {
+    if (pdf != null) {
+      if (pdf.ext != 'pdf') throw const BackendException('type');
+      if (pdf.bytes.lengthInBytes > _pdfMax) throw const BackendException('size');
+    }
+    String? coverExt, coverMime;
+    if (cover != null) {
+      switch (cover.ext) {
+        case 'jpg' || 'jpeg':
+          coverExt = 'jpg';
+          coverMime = 'image/jpeg';
+        case 'png':
+          coverExt = 'png';
+          coverMime = 'image/png';
+        case 'webp':
+          coverExt = 'webp';
+          coverMime = 'image/webp';
+        default:
+          throw const BackendException('type');
+      }
+      if (cover.bytes.lengthInBytes > _coverMax) throw const BackendException('size');
+    }
+    try {
+      final existing = await _client.from('issues').select('n, cover_url').eq('n', n).maybeSingle();
+      if (existing == null && pdf == null) throw const BackendException('pdf');
+      final store = _client.storage.from('issues');
+      final stamp = DateTime.now().millisecondsSinceEpoch; // بيكسر كاش الرابط لو الملف اتستبدل
+      final row = <String, dynamic>{'title': title, 'date_text': date};
+      if (pdf != null) {
+        final pdfPath = 'issue-$n/manzour-issue-$n.pdf';
+        await store.uploadBinary(pdfPath, pdf.bytes, fileOptions: const sb.FileOptions(contentType: 'application/pdf', upsert: true));
+        row['pdf_url'] = '${store.getPublicUrl(pdfPath)}?v=$stamp';
+      }
+      String? oldCover;
+      if (cover != null) {
+        final coverPath = 'issue-$n/cover.$coverExt';
+        await store.uploadBinary(coverPath, cover.bytes, fileOptions: sb.FileOptions(contentType: coverMime, upsert: true));
+        row['cover_url'] = '${store.getPublicUrl(coverPath)}?v=$stamp';
+        final old = _issuePath(existing?['cover_url'] as String?);
+        if (old != null && old != coverPath) oldCover = old; // غلاف قديم بامتداد مختلف: نمسحه بعد الحفظ
+      }
+      final List<Map<String, dynamic>> saved;
+      if (existing == null) {
+        saved = await _client.from('issues').insert({...row, 'n': n, 'silent': true}).select();
+      } else {
+        saved = await _client.from('issues').update(row).eq('n', n).select();
+      }
+      if (saved.isEmpty) throw const BackendException('forbidden');
+      if (oldCover != null) {
+        try {
+          await store.remove([oldCover]);
+        } catch (_) {} // ملف يتيم مش مشكلة
+      }
+    } on BackendException {
+      rethrow;
+    } catch (e) {
+      throw BackendException(_denied(e) ? 'forbidden' : 'unknown');
+    }
+  }
+
+  // ---------- معتقدات «خدعولك فقالوا» ----------
+  // الجدول والـbucket (اسمه myths) وسياساتهم في backend/admin_myths.sql: القراءة للكل، والكتابة للمشرف بس.
+  @override
+  Future<List<Myth>> myths() async {
+    final rows = await _client.from('myths').select().order('created_at', ascending: true);
+    return [for (final r in rows) Myth.fromRow(Map<String, dynamic>.from(r))];
+  }
+
+  static const _mythImageMax = 10 * 1024 * 1024;
+
+  /// اسم الملف جوه الـbucket من رابط الصورة العام (عشان نمسح الصورة القديمة لما تتبدّل)
+  String? _mythPath(String? url) {
+    if (url == null) return null;
+    const marker = '/object/public/myths/';
+    final i = url.indexOf(marker);
+    if (i < 0) return null;
+    return Uri.decodeComponent(url.substring(i + marker.length).split('?').first);
+  }
+
+  Future<void> _dropMythImage(String? url) async {
+    final path = _mythPath(url);
+    if (path == null) return;
+    try {
+      await _client.storage.from('myths').remove([path]);
+    } catch (_) {} // لو ما اتمسحتش مش مشكلة، مجرد ملف زيادة
+  }
+
+  // جديد = insert، وتعديل معتقد من الأدمن = update بالـid، وتعديل معتقد جوه الكود = upsert بالـslot بتاعه.
+  // لو الحساب مش مشرف، Supabase بيرجّع صفر صفوف من غير error، فبنتأكد إن صف اتحفظ فعلًا.
+  @override
+  Future<Myth> saveMyth(Myth m, {UploadFile? newImage, bool removeImage = false}) async {
+    String? ext, mime;
+    if (newImage != null) {
+      switch (newImage.ext) {
+        case 'jpg' || 'jpeg':
+          ext = 'jpg';
+          mime = 'image/jpeg';
+        case 'png':
+          ext = 'png';
+          mime = 'image/png';
+        case 'webp':
+          ext = 'webp';
+          mime = 'image/webp';
+        default:
+          throw const BackendException('type');
+      }
+      if (newImage.bytes.lengthInBytes > _mythImageMax) throw const BackendException('size');
+    }
+    final store = _client.storage.from('myths');
+    final old = m.image != null && m.image!.startsWith('https://') ? m.image : null;
+    String? url = removeImage ? null : old;
+    String? uploaded;
+    try {
+      if (newImage != null) {
+        final path = 'issue-${m.issue}/${DateTime.now().microsecondsSinceEpoch}.$ext';
+        await store.uploadBinary(path, newImage.bytes, fileOptions: sb.FileOptions(contentType: mime));
+        uploaded = store.getPublicUrl(path);
+        url = uploaded;
+      }
+      final row = <String, dynamic>{'issue': m.issue, 'claim': m.claim, 'truth': m.truth, 'image_url': url, 'hidden': false};
+      final List<Map<String, dynamic>> saved;
+      final id = m.id;
+      final slot = m.slot;
+      if (id != null) {
+        saved = await _client.from('myths').update(row).eq('id', id).select();
+      } else if (slot != null) {
+        saved = await _client.from('myths').upsert({...row, 'slot': slot}, onConflict: 'slot').select();
+      } else {
+        saved = await _client.from('myths').insert(row).select();
+      }
+      if (saved.isEmpty) throw const BackendException('forbidden');
+      if (old != null && old != url) await _dropMythImage(old); // الصورة القديمة اتبدّلت أو اتشالت
+      return Myth.fromRow(Map<String, dynamic>.from(saved.first));
+    } catch (e) {
+      if (uploaded != null) await _dropMythImage(uploaded); // الحفظ فشل، فمنسيبش الصورة الجديدة يتيمة
+      if (e is BackendException) rethrow;
+      throw BackendException(_denied(e) ? 'forbidden' : 'unknown');
+    }
+  }
+
+  @override
+  Future<Myth?> deleteMyth(Myth m) async {
+    try {
+      final slot = m.slot;
+      if (slot == null) {
+        final id = m.id;
+        if (id == null) throw const BackendException('builtin');
+        final rows = await _client.from('myths').delete().eq('id', id).select('id');
+        if (rows.isEmpty) throw const BackendException('forbidden');
+        await _dropMythImage(m.image);
+        return null;
+      }
+      // معتقد جوه الكود: مينفعش نمسحه من الملف من التطبيق، فبنخبّيه
+      final img = m.image != null && m.image!.startsWith('https://') ? m.image : null;
+      final rows = await _client
+          .from('myths')
+          .upsert({'slot': slot, 'issue': m.issue, 'claim': m.claim, 'truth': m.truth, 'image_url': img, 'hidden': true}, onConflict: 'slot')
+          .select();
+      if (rows.isEmpty) throw const BackendException('forbidden');
+      return Myth.fromRow(Map<String, dynamic>.from(rows.first));
+    } on BackendException {
+      rethrow;
+    } catch (e) {
+      throw BackendException(_denied(e) ? 'forbidden' : 'unknown');
+    }
   }
 
   @override

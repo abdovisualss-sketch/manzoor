@@ -20,6 +20,8 @@ dependencies:
   supabase_flutter: ^2.5.0     # قاعدة البيانات والحسابات والإشعارات اللحظية (بتشتغل بس لما تمرّر مفاتيح Supabase)
   firebase_core: ^4.2.0        # إشعارات الجهاز وهو مقفول (FCM): بتشتغل بس لما تمرّر مفاتيح Firebase
   firebase_messaging: ^16.0.4
+  file_picker: ^13.4.1
+  page_flip_view: ^0.5.2
 
 dev_dependencies:
   flutter_test:

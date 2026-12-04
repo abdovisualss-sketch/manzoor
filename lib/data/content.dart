@@ -13,8 +13,29 @@ class Chapter {
 }
 
 class Myth {
-  const Myth(this.claim, this.truth);
+  const Myth(this.claim, this.truth, {this.id, this.issue = 1, this.image, this.slot, this.hidden = false});
   final String claim, truth;
+  final String? id; // null = معتقد جوه الكود (kMyths) ولسه ما اتعدّلش
+  final int issue;
+  final String? image; // مسار asset جوه التطبيق، أو رابط https لو الصورة اترفعت من الأدمن
+  /// مفتاح المعتقد اللي جوه الكود لما يتعدّل أو يتخبّى من الأدمن: «رقم العدد:ترتيبه» زي 1:0
+  /// (المعتقد اللي اتضاف من الأدمن من أول مرة مالوش slot)
+  final String? slot;
+  final bool hidden; // معتقد جوه الكود الأدمن حذفه: بيتخبّى من غير ما الكود يتغيّر
+
+  /// معتقد جوه الكود (kMythsByIssue) بعد ما بنديله مكانه (العدد وترتيبه) عشان يتعدّل أو يتحذف
+  Myth inSlot(int issue, String slot) => Myth(claim, truth, issue: issue, image: image, slot: slot);
+
+  /// صف من جدول myths في Supabase
+  factory Myth.fromRow(Map<String, dynamic> r) => Myth(
+        (r['claim'] ?? '').toString(),
+        (r['truth'] ?? '').toString(),
+        id: r['id']?.toString(),
+        issue: (r['issue'] as num).toInt(),
+        image: _cleanUrl(r['image_url']),
+        slot: _cleanUrl(r['slot']),
+        hidden: r['hidden'] == true,
+      );
 }
 
 class Solution {
@@ -32,8 +53,42 @@ class Issue {
   const Issue({required this.n, required this.title, required this.date, this.cover, this.pdf, this.out = false});
   final int n;
   final String title, date;
-  final String? cover, pdf;
+  final String? cover, pdf; // مسار asset جوه التطبيق، أو رابط https لو العدد اتنشر من الأدمن
   final bool out;
+
+  /// العدد اتنشر من السيرفر (الغلاف والـPDF روابط مش ملفات جوه التطبيق)
+  bool get remote => pdf != null && pdf!.startsWith('http');
+
+  /// صف من جدول issues في Supabase
+  factory Issue.fromRow(Map<String, dynamic> r) => Issue(
+        n: (r['n'] as num).toInt(),
+        title: (r['title'] ?? '').toString(),
+        date: (r['date_text'] ?? '').toString(),
+        cover: _cleanUrl(r['cover_url']),
+        pdf: _cleanUrl(r['pdf_url']),
+        out: true,
+      );
+}
+
+String? _cleanUrl(Object? v) {
+  final s = v?.toString().trim() ?? '';
+  return s.isEmpty ? null : s;
+}
+
+/// صورة غلاف: ملف جوه التطبيق (asset) أو رابط (للأعداد اللي اتنشرت من الأدمن)
+Widget coverImage(String src, {double? width, BoxFit? fit, Alignment alignment = Alignment.center, String? semanticLabel, bool excludeFromSemantics = false}) {
+  if (src.startsWith('http')) {
+    return Image.network(
+      src,
+      width: width,
+      fit: fit,
+      alignment: alignment,
+      semanticLabel: semanticLabel,
+      excludeFromSemantics: excludeFromSemantics,
+      errorBuilder: (c, e, s) => const Center(child: Icon(Icons.broken_image_outlined)),
+    );
+  }
+  return Image.asset(src, width: width, fit: fit, alignment: alignment, semanticLabel: semanticLabel, excludeFromSemantics: excludeFromSemantics);
 }
 
 class PageImg {
@@ -56,22 +111,37 @@ extension ActivityKindX on ActivityKind {
 }
 
 class Activity {
-  const Activity({required this.issue, required this.title, required this.time, required this.materials, required this.steps, this.kind = ActivityKind.paper, this.url});
+  const Activity({required this.issue, required this.title, required this.time, required this.materials, required this.steps, this.kind = ActivityKind.paper, this.url, this.id});
+  final String? id; // null = نشاط جوه الكود (kActivities): بيتمسح من الملف نفسه مش من التطبيق
   final int issue;
   final String title, time, materials;
   final List<String> steps;
   final ActivityKind kind;
   final String? url; // رابط النشاط التفاعلي (https://...)
 
-  Map<String, dynamic> toJson() => {'issue': issue, 'title': title, 'time': time, 'materials': materials, 'steps': steps, 'kind': kind.name, 'url': url};
+  Map<String, dynamic> toJson() => {'id': id, 'issue': issue, 'title': title, 'time': time, 'materials': materials, 'steps': steps, 'kind': kind.name, 'url': url};
+
+  /// صف من جدول activities في Supabase
+  factory Activity.fromRow(Map<String, dynamic> r) => Activity(
+        id: r['id']?.toString(),
+        issue: (r['issue'] as num).toInt(),
+        title: r['title'] as String,
+        time: r['time_text'] as String,
+        materials: r['materials'] as String,
+        steps: ((r['steps'] as List?) ?? const []).map((e) => e.toString()).toList(),
+        kind: activityKindFrom(r['kind']?.toString()),
+        url: _cleanUrl(r['url']),
+      );
+
   factory Activity.fromJson(Map<String, dynamic> j) => Activity(
+        id: _cleanUrl(j['id']),
         issue: (j['issue'] as num).toInt(),
         title: j['title'] as String,
         time: j['time'] as String,
         materials: j['materials'] as String,
         steps: (j['steps'] as List).map((e) => e.toString()).toList(),
         kind: activityKindFrom(j['kind']?.toString()),
-        url: (j['url']?.toString().trim().isEmpty ?? true) ? null : j['url'].toString().trim(),
+        url: _cleanUrl(j['url']),
       );
 
   /// كود جاهز تلصقه جوه kActivities تحت (بديل «انسخ الكود» في الموقع)
@@ -104,7 +174,9 @@ const kMyths = <Myth>[
 ];
 
 // مفاهيم «خدعولك فقالوا» لكل عدد (٥ في كل عدد).
-// العدد اللي مالوش مفتاح هنا بيظهر له «انتظرونا»، ولما ينزل ضيف مفاهيمه هنا: 2: [Myth(...), ...]
+// العدد اللي مالوش مفتاح هنا (ومفيش له معتقدات اتضافت من الأدمن) بيظهر له «انتظرونا».
+// الأدمن يقدر يضيف ويعدّل ويحذف المعتقدات ويحط لها صور من صفحة «خدعولك فقالوا» نفسها (محتاج Supabase).
+// ولو عايز تحطها في الكود بدل الأدمن: 2: [Myth(...), ...]
 const kMythsByIssue = <int, List<Myth>>{
   1: kMyths,
 };
