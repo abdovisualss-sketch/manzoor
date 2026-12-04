@@ -76,7 +76,7 @@ class _MemberCard extends StatelessWidget {
                     child: Container(
                       clipBehavior: Clip.antiAlias,
                       alignment: Alignment.center,
-                      decoration: BoxDecoration(shape: BoxShape.circle, color: m.color, border: Border.all(color: pal.y, width: 4)),
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: m.color),
                       child: Stack(fit: StackFit.expand, alignment: Alignment.center, children: [
                         Center(child: Text(m.name.substring(0, 1), style: headStyle(kDeepGreen, 48, height: 1))),
                         // لو الصورة مش موجودة بيفضل حرف أول الاسم

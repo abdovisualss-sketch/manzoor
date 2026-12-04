@@ -41,26 +41,47 @@ class PageImg {
   final String src, title;
 }
 
+/// نوع النشاط: ورقة وقلم / تفاعلي (بيفتح رابط أداة زي Articulate أو Genially) / جماعي أو تجربة عملية
+enum ActivityKind { paper, interactive, group }
+
+ActivityKind activityKindFrom(String? s) => switch (s) {
+      'interactive' => ActivityKind.interactive,
+      'group' => ActivityKind.group,
+      _ => ActivityKind.paper,
+    };
+
+extension ActivityKindX on ActivityKind {
+  String get label => switch (this) { ActivityKind.paper => 'ورقة وقلم', ActivityKind.interactive => 'نشاط تفاعلي', ActivityKind.group => 'جماعي / تجربة عملية' };
+  IconData get icon => switch (this) { ActivityKind.paper => Icons.edit_outlined, ActivityKind.interactive => Icons.touch_app_outlined, ActivityKind.group => Icons.groups_outlined };
+}
+
 class Activity {
-  const Activity({required this.issue, required this.title, required this.time, required this.materials, required this.steps});
+  const Activity({required this.issue, required this.title, required this.time, required this.materials, required this.steps, this.kind = ActivityKind.paper, this.url});
   final int issue;
   final String title, time, materials;
   final List<String> steps;
+  final ActivityKind kind;
+  final String? url; // رابط النشاط التفاعلي (https://...)
 
-  Map<String, dynamic> toJson() => {'issue': issue, 'title': title, 'time': time, 'materials': materials, 'steps': steps};
+  Map<String, dynamic> toJson() => {'issue': issue, 'title': title, 'time': time, 'materials': materials, 'steps': steps, 'kind': kind.name, 'url': url};
   factory Activity.fromJson(Map<String, dynamic> j) => Activity(
         issue: (j['issue'] as num).toInt(),
         title: j['title'] as String,
         time: j['time'] as String,
         materials: j['materials'] as String,
         steps: (j['steps'] as List).map((e) => e.toString()).toList(),
+        kind: activityKindFrom(j['kind']?.toString()),
+        url: (j['url']?.toString().trim().isEmpty ?? true) ? null : j['url'].toString().trim(),
       );
 
   /// كود جاهز تلصقه جوه kActivities تحت (بديل «انسخ الكود» في الموقع)
   String toDartCode() {
     String q(String s) => '"${s.replaceAll(r'\', r'\\').replaceAll('"', r'\"').replaceAll(r'$', r'\$')}"';
     final st = steps.map((s) => '    ${q(s)},').join('\n');
-    return 'Activity(\n  issue: $issue,\n  title: ${q(title)},\n  time: ${q(time)},\n  materials: ${q(materials)},\n  steps: [\n$st\n  ],\n),';
+    var extra = '';
+    if (kind != ActivityKind.paper) extra += '  kind: ActivityKind.${kind.name},\n';
+    if (url != null) extra += '  url: ${q(url!)},\n';
+    return 'Activity(\n  issue: $issue,\n$extra  title: ${q(title)},\n  time: ${q(time)},\n  materials: ${q(materials)},\n  steps: [\n$st\n  ],\n),';
   }
 }
 
@@ -81,6 +102,12 @@ const kMyths = <Myth>[
   Myth('الأفضل يتعلموا بعيد عن باقي الطلاب', 'بالعكس تمامًا! لما بيتعلموا مع بعض، احنا اللي بنكسب قبلهم: بنتعلم نتعامل ونقبل الاختلاف ونبطّل نبص بنظرة شفقة.'),
   Myth('مناهج الفئات الخاصة لازم تكون أقل مستوى', 'التكييف مش معناه إضعاف المحتوى. الفكرة إننا نقدّم المعلومة وطرق المشاركة بأشكال مرنة ومتنوعة.'),
 ];
+
+// مفاهيم «خدعولك فقالوا» لكل عدد (٥ في كل عدد).
+// العدد اللي مالوش مفتاح هنا بيظهر له «انتظرونا»، ولما ينزل ضيف مفاهيمه هنا: 2: [Myth(...), ...]
+const kMythsByIssue = <int, List<Myth>>{
+  1: kMyths,
+};
 
 const kSolutions = <Solution>[
   Solution('حلول مادية', 'الأدوات والأجهزة والوسائل.'),

@@ -39,6 +39,9 @@ class Pal {
   final Color g, g2, y, cr, coral, accent, onAccent, bg, bgAlt, fg, muted, card, line, link;
   Color get shadow => coral;
 
+  /// الوضع الفاتح العادي (من غير تباين عالٍ): الهيدر والهيرو زجاج شفاف بدل الأخضر الغامق
+  bool get glass => !dark && !hc;
+
   factory Pal.of(bool dark, bool hc) {
     if (hc) {
       return dark

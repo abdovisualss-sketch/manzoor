@@ -311,7 +311,15 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
 
   // ---------- الحساب ----------
   AuthUser? get user => auth.current;
-  bool get canPublish => !backend.remote || (user?.isAdmin ?? false);
+  /// المشرف الوحيد اللي بينشر أنشطة وأعداد (غيّر الإيميل هنا لو اتغيّر)
+  static const adminEmail = 'abdo43assa@gmail.com';
+
+  /// بس المشرف: لازم يكون مسجّل دخول بإيميل المشرف (أو عنده role=admin من Supabase)
+  bool get canPublish {
+    final u = user;
+    if (u == null) return false;
+    return u.isAdmin || u.email.trim().toLowerCase() == adminEmail;
+  }
 
   void refreshUser() {
     notifyListeners();

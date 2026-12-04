@@ -1,6 +1,7 @@
 // الأنشطة (activities.html) + فورم «أضف نشاط جديد»
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../data/content.dart';
 import '../theme.dart';
@@ -19,20 +20,31 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
   bool _open = false;
   int _issue = 1;
   String _code = '';
-  final _t = TextEditingController(), _tm = TextEditingController(), _m = TextEditingController(), _s = TextEditingController();
+  ActivityKind _kind = ActivityKind.paper;
+  final _t = TextEditingController(), _tm = TextEditingController(), _m = TextEditingController(), _s = TextEditingController(), _u = TextEditingController();
 
   @override
   void dispose() {
-    for (final c in [_t, _tm, _m, _s]) {
+    for (final c in [_t, _tm, _m, _s, _u]) {
       c.dispose();
     }
     super.dispose();
   }
 
   Future<void> _submit() async {
-    if ([_t, _tm, _m, _s].any((c) => c.text.trim().isEmpty)) {
+    final interactive = _kind == ActivityKind.interactive;
+    // التفاعلي: الخطوات اختيارية بس الرابط لازم. باقي الأنواع: الخطوات مطلوبة
+    if ([_t, _tm, _m].any((c) => c.text.trim().isEmpty) || (!interactive && _s.text.trim().isEmpty)) {
       showToast(context, 'املا كل الحقول الأول.');
       return;
+    }
+    final link = _u.text.trim();
+    if (interactive) {
+      final uri = Uri.tryParse(link);
+      if (uri == null || !(uri.scheme == 'https' || uri.scheme == 'http') || uri.host.isEmpty) {
+        showToast(context, 'اكتب رابط صحيح يبدأ بـ https://');
+        return;
+      }
     }
     final app = context.app;
     final a = Activity(
@@ -41,6 +53,8 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
       time: _tm.text.trim(),
       materials: _m.text.trim(),
       steps: _s.text.split('\n').map((x) => x.trim()).where((x) => x.isNotEmpty).toList(),
+      kind: _kind,
+      url: interactive ? link : null,
     );
     try {
       await app.addActivity(a);
@@ -95,7 +109,7 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
               ),
               const SizedBox(height: 22),
               if (list.isEmpty)
-                Text('مفيش أنشطة للعدد ده لسه.', style: bodyStyle(pal.fg, 17.6))
+                _Soon(issue: _cur == 0 ? null : kIssues.where((i) => i.n == _cur).firstOrNull)
               else
                 AutoGrid(minWidth: 270, children: [for (var i = 0; i < list.length; i++) Reveal(delayMs: (i % 3) * 80, child: _ActivityCard(list[i]))]),
               const SizedBox(height: 44),
@@ -137,6 +151,25 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
             child: Text(t, style: bodyStyle(pal.y, 16, w: FontWeight.w700, height: 1.5)),
           ),
         );
+    Widget kindPill(ActivityKind k) {
+      final on = _kind == k;
+      return Tap(
+        onTap: () => setState(() => _kind = k),
+        label: k.label,
+        selected: on,
+        builder: (c, s) => AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          decoration: BoxDecoration(color: on ? kDeepGreen : const Color(0xFFFFFAF0), borderRadius: BorderRadius.circular(99), border: Border.all(color: kDeepGreen, width: 3)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(k.icon, size: 18, color: on ? pal.y : kDeepGreen),
+            const SizedBox(width: 6),
+            Text(k.label, style: bodyStyle(on ? pal.y : kDeepGreen, 15.5, w: FontWeight.w700, height: 1.5)),
+          ]),
+        ),
+      );
+    }
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
@@ -177,10 +210,13 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
                           ),
                         ),
                       ),
+                      lbl('نوع النشاط', Wrap(spacing: 10, runSpacing: 10, children: [for (final k in ActivityKind.values) kindPill(k)])),
                       lbl('اسم النشاط', TextField(controller: _t, style: inStyle, decoration: deco())),
+                      if (_kind == ActivityKind.interactive)
+                        lbl('رابط النشاط', Directionality(textDirection: TextDirection.ltr, child: TextField(controller: _u, keyboardType: TextInputType.url, style: inStyle, decoration: deco().copyWith(hintText: 'https://...')))),
                       lbl('المدة', TextField(controller: _tm, style: inStyle, decoration: deco().copyWith(hintText: '١٠ دقايق'))),
-                      lbl('الأدوات', TextField(controller: _m, style: inStyle, decoration: deco().copyWith(hintText: 'ورقة وقلم'))),
-                      lbl('الخطوات (خطوة في كل سطر)', TextField(controller: _s, style: inStyle, minLines: 5, maxLines: 8, decoration: deco())),
+                      lbl('الأدوات', TextField(controller: _m, style: inStyle, decoration: deco().copyWith(hintText: _kind == ActivityKind.interactive ? 'متصفح وإنترنت' : 'ورقة وقلم'))),
+                      lbl(_kind == ActivityKind.interactive ? 'وصف أو خطوات (اختياري)' : 'الخطوات (خطوة في كل سطر)', TextField(controller: _s, style: inStyle, minLines: 5, maxLines: 8, decoration: deco())),
                       Align(alignment: AlignmentDirectional.centerStart, child: pill(context.app.backend.remote ? 'انشر النشاط' : 'جهّز الكود', _submit)),
                       if (_code.isNotEmpty) ...[
                         const SizedBox(height: 14),
@@ -217,6 +253,18 @@ class _ActivityCard extends StatelessWidget {
   const _ActivityCard(this.a);
   final Activity a;
 
+  /// بيفتح رابط النشاط التفاعلي برا التطبيق (http/https بس)
+  Future<void> _open(BuildContext context) async {
+    final uri = Uri.tryParse(a.url ?? '');
+    var ok = false;
+    if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http') && uri.host.isNotEmpty) {
+      try {
+        ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      } catch (_) {}
+    }
+    if (!ok && context.mounted) showToast(context, 'مقدرناش نفتح الرابط. جرّب تاني.');
+  }
+
   @override
   Widget build(BuildContext context) {
     final pal = context.pal;
@@ -240,7 +288,7 @@ class _ActivityCard extends StatelessWidget {
         Kicker('العدد ${arNum(a.issue)}'),
         Text(a.title, style: headStyle(pal.fg, 26.4, height: 1.45)),
         const SizedBox(height: 6),
-        Wrap(spacing: 10, children: [meta(Icons.timer_outlined, a.time), meta(Icons.work_outline, a.materials)]),
+        Wrap(spacing: 10, runSpacing: 2, children: [meta(a.kind.icon, a.kind.label), meta(Icons.timer_outlined, a.time), meta(Icons.work_outline, a.materials)]),
         const SizedBox(height: 8),
         for (var i = 0; i < a.steps.length; i++)
           Padding(
@@ -250,7 +298,47 @@ class _ActivityCard extends StatelessWidget {
               Expanded(child: Text(a.steps[i], style: bodyStyle(pal.fg, 17.6))),
             ]),
           ),
+        if (a.url != null && a.url!.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          NBtn(label: 'ابدأ النشاط', icon: Icons.open_in_new, kind: BtnKind.accent, small: true, onTap: () => _open(context)),
+        ],
       ]),
+    );
+  }
+}
+
+/// مفيش أنشطة للعدد ده لسه
+class _Soon extends StatelessWidget {
+  const _Soon({this.issue});
+  final Issue? issue;
+
+  @override
+  Widget build(BuildContext context) {
+    final pal = context.pal;
+    final i = issue;
+    final String line;
+    if (i == null) {
+      line = 'أول نشاط جاي قريب.';
+    } else if (i.title != 'قريبًا') {
+      line = 'أنشطة العدد ${arNum(i.n)}: ${i.title} جاية قريب.';
+    } else {
+      line = 'أنشطة العدد ${arNum(i.n)} جاية قريب.';
+    }
+    return DashedBox(
+      color: pal.line,
+      fill: alpha(pal.card, .5),
+      radius: 24,
+      child: Container(
+        width: double.infinity,
+        constraints: const BoxConstraints(minHeight: 220),
+        padding: const EdgeInsets.all(32),
+        alignment: Alignment.center,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('انتظرونا', textAlign: TextAlign.center, style: headStyle(pal.fg, 40, height: 1.5)),
+          const SizedBox(height: 8),
+          Text(line, textAlign: TextAlign.center, style: bodyStyle(pal.muted, 17.6)),
+        ]),
+      ),
     );
   }
 }

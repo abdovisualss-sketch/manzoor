@@ -1,4 +1,5 @@
 // الإعدادات: المظهر والإتاحة والإشعارات والاشتراك والحساب (كلها بتتحفظ على الجهاز)
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:material_ui/material_ui.dart';
 
 import '../app_state.dart';
@@ -21,7 +22,7 @@ class SettingsScreen extends StatelessWidget {
       case PushState.ok:
         showToast(context, on ? 'اشتغلت إشعارات الجهاز.' : 'اتقفلت إشعارات الجهاز.');
       case PushState.denied:
-        showToast(context, 'الإذن مرفوض. فعّل الإشعارات من إعدادات المتصفح أو الجهاز وجرّب تاني.');
+        showToast(context, kIsApp ? 'الإذن مرفوض. فعّل الإشعارات من إعدادات الجهاز وجرّب تاني.' : 'الإذن مرفوض. فعّل الإشعارات من إعدادات المتصفح أو الجهاز وجرّب تاني.');
       case PushState.unavailable:
         showToast(context, 'إشعارات الجهاز مش متاحة هنا.');
       case PushState.error:
@@ -34,6 +35,8 @@ class SettingsScreen extends StatelessWidget {
     final pal = context.pal;
     final app = context.app;
     final u = app.user;
+    final where = kIsApp ? 'التطبيق' : 'الموقع'; // نفس الصفحة بكلام مناسب لكل نسخة
+    final devNotes = !kReleaseMode && !kIsApp; // ملاحظات المطوّر (Firebase / DATABASE_SETUP) متظهرش في التطبيق
 
     final appearance = NCard(
       title: 'المظهر والإتاحة',
@@ -61,17 +64,19 @@ class SettingsScreen extends StatelessWidget {
     );
 
     final pushSub = !app.pushSupported
-        ? (!PushService.platformSupported ? 'مش مدعومة على الجهاز ده (ويندوز/لينكس). الإيميل بيغطّيها.' : 'محتاجة ربط Firebase وقاعدة البيانات (الخطوات في DATABASE_SETUP.md).')
-        : 'تنبيه على جهازك حتى لو الموقع أو التطبيق مقفول.';
+        ? (!PushService.platformSupported
+            ? 'مش مدعومة على الجهاز ده (ويندوز/لينكس). الإيميل بيغطّيها.'
+            : (devNotes ? 'محتاجة ربط Firebase وقاعدة البيانات (الخطوات في DATABASE_SETUP.md).' : 'مش متاحة دلوقتي.'))
+        : (kIsApp ? 'تنبيه على جهازك حتى لو التطبيق مقفول.' : 'تنبيه على جهازك حتى لو الموقع أو التطبيق مقفول.');
 
     final notifs = NCard(
       title: 'الإشعارات',
       icon: Icons.notifications_none,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        NSwitchRow(title: 'تنبيهات جوه الموقع', subtitle: 'تنبيه صغير لما ينزل عدد أو نشاط أو تحديث جديد والموقع مفتوح', value: app.notifyOn, onChanged: app.setNotifyOn),
+        NSwitchRow(title: 'تنبيهات جوه $where', subtitle: 'تنبيه صغير لما ينزل عدد أو نشاط أو تحديث جديد و$where مفتوح', value: app.notifyOn, onChanged: app.setNotifyOn),
         NSwitchRow(title: 'إشعارات الجهاز وهو مقفول', subtitle: pushSub, value: app.pushOn, onChanged: app.pushSupported ? (v) => _togglePush(context, v) : null),
         const SizedBox(height: 10),
-        Text('الأنواع اللي توصلك (جوه الموقع وعلى الجهاز)', style: bodyStyle(pal.fg, 17.6, w: FontWeight.w700, height: 1.6)),
+        Text('الأنواع اللي توصلك (جوه $where وعلى الجهاز)', style: bodyStyle(pal.fg, 17.6, w: FontWeight.w700, height: 1.6)),
         for (final k in NoticeKind.values) NSwitchRow(title: k.plural, value: app.notifyKind(k), onChanged: (v) => app.setNotifyKind(k, v)),
         const SizedBox(height: 8),
         Text('وعشان يوصلك الجديد على الإيميل كمان، اشترك من الكارت اللي تحت.', style: bodyStyle(pal.muted, 15, height: 1.75)),
@@ -105,11 +110,11 @@ class SettingsScreen extends StatelessWidget {
     return SiteScaffold(
       page: 'settings',
       children: [
-        const PageHero(
+        PageHero(
           kicker: 'تخصيص',
           title: '*إعدادات* منظور',
-          body: 'اظبط شكل الموقع والإشعارات والاشتراك على مزاجك. اختياراتك بتتحفظ على جهازك.',
-          fan: ['assets/images/c2.jpg', 'assets/images/c4.jpg', 'assets/images/c7.jpg'],
+          body: 'اظبط شكل $where والإشعارات والاشتراك على مزاجك. اختياراتك بتتحفظ على جهازك.',
+          fan: const ['assets/images/c2.jpg', 'assets/images/c4.jpg', 'assets/images/c7.jpg'],
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(0, 44, 0, 84),

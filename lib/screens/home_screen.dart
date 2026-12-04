@@ -85,6 +85,15 @@ class _Hero extends StatefulWidget {
 class _HeroState extends State<_Hero> {
   final _tilt = ValueNotifier<Offset>(Offset.zero);
 
+  /// الوضع الفاتح: لوح زجاج (blur + أبيض شفاف) ورا محتوى الهيرو. هو طبقة خلفية بس،
+  /// فالغلاف المايل وظله ما بيتقصّوش.
+  Widget _glassPanel(bool wide, Widget child) => Stack(children: [
+        Positioned.fill(
+          child: Glass(radius: 36, border: Border.all(color: alpha(const Color(0xFFFFFFFF), .75), width: 1.5), child: const SizedBox.shrink()),
+        ),
+        Padding(padding: EdgeInsets.symmetric(horizontal: wide ? 44 : 20, vertical: wide ? 44 : 28), child: child),
+      ]);
+
   @override
   void dispose() {
     _tilt.dispose();
@@ -97,6 +106,9 @@ class _HeroState extends State<_Hero> {
     final w = context.vw;
     final wide = w > 760;
     final h1 = (w * .07).clamp(43.2, 80.0);
+    // الوضع الفاتح: الهيرو زجاج شفاف بنص غامق. الداكن والتباين العالي: أخضر غامق زي ما كان
+    final glass = pal.glass;
+    final ink = glass ? pal.fg : pal.cr;
 
     final text = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const Rise(index: 0, child: Kicker('العدد الأول · نوفمبر ٢٠٢٦')),
@@ -104,14 +116,14 @@ class _HeroState extends State<_Hero> {
         index: 1,
         child: Padding(
           padding: const EdgeInsets.only(top: 8, bottom: 14),
-          child: Text.rich(TextSpan(style: headStyle(pal.cr, h1, height: 1.3), children: const [
-            TextSpan(text: 'الاختلاف '),
-            TextSpan(text: 'لا يعني', style: TextStyle(color: Color(0xFFFF8A6B))),
-            TextSpan(text: ' العجز.'),
+          child: Text.rich(TextSpan(style: headStyle(ink, h1, height: 1.3), children: [
+            const TextSpan(text: 'الاختلاف '),
+            TextSpan(text: 'لا يعني', style: TextStyle(color: glass ? pal.accent : const Color(0xFFFF8A6B))),
+            const TextSpan(text: ' العجز.'),
           ])),
         ),
       ),
-      Rise(index: 2, child: Prose('«منظور» مجلة بتغيّر نظرة المجتمع للإعاقة: من الشفقة للفهم، ومن الحكم على الشخص للنظر في البيئة اللي حواليه.', size: 19.2, color: pal.cr, maxWidth: 544)),
+      Rise(index: 2, child: Prose('«منظور» مجلة بتغيّر نظرة المجتمع للإعاقة: من الشفقة للفهم، ومن الحكم على الشخص للنظر في البيئة اللي حواليه.', size: 19.2, color: ink, maxWidth: 544)),
       Rise(
         index: 3,
         child: Padding(
@@ -119,7 +131,7 @@ class _HeroState extends State<_Hero> {
           child: Wrap(spacing: 14, runSpacing: 14, children: [
             NBtn(label: 'اقرأ العدد هنا', icon: Icons.menu_book_outlined, kind: BtnKind.yellow, onTap: () => goTo(context, '/read', args: const ReaderArgs())),
             NBtn(label: 'نزّل العدد PDF', icon: Icons.file_download_outlined, kind: BtnKind.coral, onTap: () => downloadIssue(context, kIssues.first)),
-            NBtn(label: 'ليه منظور؟', kind: BtnKind.outline, outlineColor: pal.cr, onTap: widget.onWhy),
+            NBtn(label: 'ليه منظور؟', kind: BtnKind.outline, outlineColor: ink, onTap: widget.onWhy),
           ]),
         ),
       ),
@@ -160,6 +172,10 @@ class _HeroState extends State<_Hero> {
       ),
     );
 
+    final content = wide
+        ? Row(crossAxisAlignment: CrossAxisAlignment.center, children: [Expanded(flex: 11, child: text), const SizedBox(width: 36), Expanded(flex: 9, child: cover)])
+        : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [text, const SizedBox(height: 36), cover]);
+
     return ClipRect(
       child: MouseRegion(
         onHover: (e) {
@@ -170,13 +186,13 @@ class _HeroState extends State<_Hero> {
         },
         onExit: (_) => _tilt.value = Offset.zero,
         child: Container(
-          decoration: BoxDecoration(gradient: RadialGradient(center: const Alignment(-.6, -.6), radius: 1.1, colors: [pal.g2, pal.g], stops: const [0, .65])),
-          padding: const EdgeInsets.only(top: 56),
+          decoration: glass ? null : BoxDecoration(gradient: RadialGradient(center: const Alignment(-.6, -.6), radius: 1.1, colors: [pal.g2, pal.g], stops: const [0, .65])),
+          padding: EdgeInsets.only(top: glass ? 32 : 56),
           child: Stack(children: [
             if (wide) Positioned(top: 90, right: w * .46, child: Bob(seconds: 4, child: StarShape(size: 48, color: pal.y, points: 8, inner: .55))),
             if (wide) Positioned(bottom: 140, left: w * .06, child: Bob(seconds: 4, phase: .5, child: StarShape(size: 48, color: pal.coral, points: 4, inner: .32))),
             Column(children: [
-              W(child: wide ? Row(crossAxisAlignment: CrossAxisAlignment.center, children: [Expanded(flex: 11, child: text), const SizedBox(width: 36), Expanded(flex: 9, child: cover)]) : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [text, const SizedBox(height: 36), cover])),
+              W(child: glass ? _glassPanel(wide, content) : content),
               const SizedBox(height: 64),
               Transform(
                 alignment: Alignment.center,
@@ -360,7 +376,7 @@ class _GetBand extends StatelessWidget {
     final txt = Column(crossAxisAlignment: narrow ? CrossAxisAlignment.center : CrossAxisAlignment.start, children: [
       Text('خد العدد معاك', style: headStyle(pal.cr, 32, height: 1.45)),
       const SizedBox(height: 6),
-      Text('اقرأه جوه الموقع صفحة صفحة، أو نزّله PDF واقرأه في أي وقت من غير إنترنت.', textAlign: narrow ? TextAlign.center : TextAlign.start, style: bodyStyle(pal.cr, 17.6)),
+      Text('اقرأه جوه ${kIsApp ? 'التطبيق' : 'الموقع'} صفحة صفحة، أو نزّله PDF واقرأه في أي وقت من غير إنترنت.', textAlign: narrow ? TextAlign.center : TextAlign.start, style: bodyStyle(pal.cr, 17.6)),
       const SizedBox(height: 14),
       Wrap(alignment: narrow ? WrapAlignment.center : WrapAlignment.start, spacing: 14, runSpacing: 14, children: [
         NBtn(label: 'تصفّح العدد', kind: BtnKind.yellow, onTap: () => goTo(context, '/read', args: const ReaderArgs())),

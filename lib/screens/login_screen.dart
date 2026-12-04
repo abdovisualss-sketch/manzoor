@@ -225,8 +225,6 @@ class _LoginScreenState extends State<LoginScreen> {
           firstChild: _loginForm(pal),
           secondChild: _signupForm(pal),
         ),
-        if (app.auth.isLocal)
-          Padding(padding: const EdgeInsets.only(top: 16), child: Text('ملحوظة: الحساب هنا تجريبي ومتخزّن على جهازك بس، مش بيتنقل لجهاز تاني.', style: bodyStyle(pal.muted, 14.7, height: 1.75))),
       ]);
     }
 

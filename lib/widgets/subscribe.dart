@@ -1,6 +1,7 @@
 // الاشتراك بالإيميل: كل عدد أو نشاط أو تحديث جديد يوصلك على بريدك
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:material_ui/material_ui.dart';
 
 import '../data/content.dart';
@@ -145,7 +146,8 @@ class _SubscribeCardState extends State<SubscribeCard> {
           builder: (c, s) => Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text('إلغاء الاشتراك', style: bodyStyle(onDark ? pal.y : pal.link, 15.5, w: FontWeight.w700, height: 1.6).copyWith(decoration: TextDecoration.underline))),
         ),
       ],
-      if (!app.backend.remote)
+      // ملحوظة المطوّر بتظهر في الـ debug على الويب/الويندوز بس، مش في التطبيق ولا في الـ release
+      if (!app.backend.remote && !kIsApp && !kReleaseMode)
         Padding(
           padding: const EdgeInsets.only(top: 10),
           child: Text('ملحوظة للمطوّر: التطبيق لسه مش متوصّل بقاعدة بيانات، فالاشتراك بيتحفظ على الجهاز بس ومفيش إيميلات بتتبعت. الربط في DATABASE_SETUP.md.', textAlign: widget.compact ? TextAlign.center : TextAlign.start, style: bodyStyle(muted, 13.5, height: 1.7)),

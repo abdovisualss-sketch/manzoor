@@ -67,7 +67,10 @@ class _BottomBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: BoxDecoration(color: pal.g, border: Border(top: BorderSide(color: pal.y, width: 3))),
+      decoration: BoxDecoration(
+        color: pal.glass ? pal.card : pal.g,
+        border: Border(top: BorderSide(color: pal.glass ? alpha(pal.line, .16) : pal.y, width: pal.glass ? 1 : 3)),
+      ),
       child: SafeArea(
         top: false,
         child: SizedBox(
@@ -104,6 +107,7 @@ class _TabItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ink = pal.glass ? pal.fg : pal.cr; // لون الأيقونات الهادية
     return Tap(
       onTap: onTap,
       label: badge > 0 ? '${tab.label}: ${arNum(badge)} جديد' : tab.label,
@@ -122,13 +126,13 @@ class _TabItem extends StatelessWidget {
                 curve: kEase,
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
                 decoration: BoxDecoration(
-                  color: active ? pal.y : alpha(pal.cr, s.hover ? .14 : 0),
+                  color: active ? pal.y : alpha(ink, s.hover ? .14 : 0),
                   borderRadius: BorderRadius.circular(99),
                 ),
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    Icon(active ? tab.activeIcon : tab.icon, size: 24, color: active ? pal.g : pal.cr),
+                    Icon(active ? tab.activeIcon : tab.icon, size: 24, color: active ? pal.g : ink),
                     if (badge > 0) PositionedDirectional(top: -6, end: -9, child: _Badge(count: badge, pal: pal)),
                   ],
                 ),
@@ -138,7 +142,7 @@ class _TabItem extends StatelessWidget {
                 tab.label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: bodyStyle(active ? pal.y : pal.cr, 12, w: active ? FontWeight.w700 : FontWeight.w500, height: 1.3),
+                style: bodyStyle(active ? (pal.glass ? pal.accent : pal.y) : ink, 12, w: active ? FontWeight.w700 : FontWeight.w500, height: 1.3),
               ),
             ],
           ),
@@ -160,7 +164,7 @@ class _Badge extends StatelessWidget {
       constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
       padding: const EdgeInsets.symmetric(horizontal: 4),
       alignment: Alignment.center,
-      decoration: BoxDecoration(color: pal.coral, borderRadius: BorderRadius.circular(99), border: Border.all(color: pal.g, width: 2)),
+      decoration: BoxDecoration(color: pal.coral, borderRadius: BorderRadius.circular(99), border: Border.all(color: pal.glass ? pal.card : pal.g, width: 2)),
       child: Text(count > 9 ? '٩+' : arNum(count), style: bodyStyle(pal.g, 11, w: FontWeight.w700, height: 1.2)),
     );
   }

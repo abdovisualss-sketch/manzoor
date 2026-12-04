@@ -1,6 +1,7 @@
 // الهيدر والفوتر وأدوات الإتاحة والأزرار والتخطيط: المشترك بين كل الصفحات
 import 'dart:async';
 import 'dart:math';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -20,6 +21,9 @@ extension Ctx on BuildContext {
   double get vw => MediaQuery.of(this).size.width;
   bool get reduceMotion => MediaQuery.of(this).disableAnimations || AppScope.of(this).reduceMotion;
 }
+
+/// true على تطبيق الموبايل (أندرويد / آيفون) بس. الويب والويندوز بيفضلوا على تخطيط الموقع.
+bool get kIsApp => !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
 
 // ===================== التنقل =====================
 class ReaderArgs {
@@ -207,16 +211,18 @@ class NBtn extends StatelessWidget {
 }
 
 class IconCircle extends StatelessWidget {
-  const IconCircle({super.key, required this.icon, required this.label, required this.onTap, this.size = 42, this.selected, this.turns = 0});
+  const IconCircle({super.key, required this.icon, required this.label, required this.onTap, this.size = 42, this.selected, this.turns = 0, this.ink});
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
   final double size, turns;
   final bool? selected;
+  final Color? ink; // لون الحد والأيقونة وهي هادية (الافتراضي: كريمي للخلفيات الغامقة)
 
   @override
   Widget build(BuildContext context) {
     final pal = context.pal;
+    final base = ink ?? pal.cr;
     return Tooltip(
       message: label,
       child: Tap(
@@ -232,16 +238,44 @@ class IconCircle extends StatelessWidget {
               duration: const Duration(milliseconds: 200),
               width: size,
               height: size,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: hot ? pal.y : const Color(0x00000000), border: Border.all(color: hot ? pal.y : pal.cr, width: 2)),
+              decoration: BoxDecoration(shape: BoxShape.circle, color: hot ? pal.y : const Color(0x00000000), border: Border.all(color: hot ? pal.y : base, width: 2)),
               child: AnimatedRotation(
                 turns: turns,
                 duration: const Duration(milliseconds: 700),
                 curve: kSpring,
-                child: Icon(icon, size: 21, color: hot ? pal.g : pal.cr, textDirection: TextDirection.ltr),
+                child: Icon(icon, size: 21, color: hot ? pal.g : base, textDirection: TextDirection.ltr),
               ),
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+// ===================== زجاج =====================
+/// طبقة زجاج: بتعمل blur للي وراها + لون أبيض شفاف + حد رفيع (بتتستخدم في الوضع الفاتح)
+class Glass extends StatelessWidget {
+  const Glass({super.key, required this.child, this.radius = 0, this.blur = 18, this.tint, this.border, this.padding});
+  final Widget child;
+  final double radius, blur;
+  final Color? tint;
+  final BoxBorder? border;
+  final EdgeInsetsGeometry? padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final br = radius > 0 ? BorderRadius.circular(radius) : null;
+    return ClipRRect(
+      borderRadius: br ?? BorderRadius.zero,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+        child: Container(
+          width: double.infinity,
+          padding: padding,
+          decoration: BoxDecoration(color: tint ?? alpha(const Color(0xFFFFFFFF), .5), borderRadius: br, border: border),
+          child: child,
+        ),
       ),
     );
   }
@@ -550,6 +584,10 @@ class _NavItem {
   final String label, page, route;
 }
 
+// اللوجو بحبر غامق (أخضر + كورال) للهيدر الزجاج في الوضع الفاتح.
+// حط الملف في assets/images/ (kLogo العادي حروفه فاتحة للخلفيات الغامقة)
+const kLogoOnLight = 'assets/images/logo_light.png';
+
 // كل عنوان في الهيدر = صفحة لوحده
 const _navItems = [
   _NavItem('الرئيسية', 'home', '/'),
@@ -594,6 +632,11 @@ class _SiteHeaderState extends State<SiteHeader> {
     final tabs = ShellInfo.bottomBarOf(context);
     final menuItems = tabs ? [for (final it in _navItems) if (!const {'home', 'issues', 'activities'}.contains(it.page)) it, _settingsItem] : _navItems;
     final top = MediaQuery.of(context).padding.top;
+    // الوضع الفاتح: زجاج شفاف بنص غامق. باقي الأوضاع: أخضر غامق بنص كريمي زي ما كان
+    final glass = pal.glass;
+    final ink = glass ? pal.fg : pal.cr;
+    final hotInk = glass ? pal.accent : pal.y;
+    final hotBg = glass ? alpha(pal.g, .10) : alpha(const Color(0xFFFFFFFF), .14);
 
     Widget navLink(_NavItem it, {bool big = false}) => Tap(
           onTap: () => _go(it),
@@ -603,8 +646,8 @@ class _SiteHeaderState extends State<SiteHeader> {
             return AnimatedContainer(
               duration: const Duration(milliseconds: 250),
               padding: EdgeInsets.symmetric(horizontal: big ? 14 : 12, vertical: big ? 12 : 6),
-              decoration: BoxDecoration(color: hot ? alpha(const Color(0xFFFFFFFF), .14) : const Color(0x00000000), borderRadius: BorderRadius.circular(99)),
-              child: Text(it.label, style: bodyStyle(hot ? pal.y : pal.cr, big ? 17.6 : 16, w: FontWeight.w500, height: 1.5)),
+              decoration: BoxDecoration(color: hot ? hotBg : const Color(0x00000000), borderRadius: BorderRadius.circular(99)),
+              child: Text(it.label, style: bodyStyle(hot ? hotInk : ink, big ? 17.6 : 16, w: FontWeight.w500, height: 1.5)),
             );
           },
         );
@@ -612,7 +655,8 @@ class _SiteHeaderState extends State<SiteHeader> {
     final logo = Tap(
       onTap: () => widget.page == 'home' && widget.onSection != null ? widget.onSection!('top') : goTo(context, '/'),
       label: 'منظور — الرئيسية',
-      builder: (c, s) => Image.asset(kLogo, height: compact ? 34 : 42, semanticLabel: 'منظور — الاختلاف لا يعني العجز'),
+      // الزجاج الفاتح: لوجو بحبر غامق. باقي الأوضاع: اللوجو الفاتح زي ما كان
+      builder: (c, s) => Image.asset(glass ? kLogoOnLight : kLogo, height: compact ? 34 : 42, semanticLabel: 'منظور — الاختلاف لا يعني العجز'),
     );
 
     final tools = Row(mainAxisSize: MainAxisSize.min, children: [
@@ -621,19 +665,22 @@ class _SiteHeaderState extends State<SiteHeader> {
         const SizedBox(width: 10),
       ],
       if (!tabs) ...[
-        _BellButton(page: widget.page),
-        if (!compact) ...[const SizedBox(width: 8), const _ThemeButton()],
+        _BellButton(page: widget.page, ink: ink),
+        if (!compact) ...[const SizedBox(width: 8), _ThemeButton(ink: ink)],
         const SizedBox(width: 8),
-        _Acct(page: widget.page),
+        _Acct(page: widget.page, ink: ink),
       ],
       if (!wideNav) ...[
         if (!tabs) const SizedBox(width: 8),
-        IconCircle(icon: _open ? Icons.close : Icons.menu, label: 'القائمة', selected: _open, onTap: () => setState(() => _open = !_open)),
+        IconCircle(icon: _open ? Icons.close : Icons.menu, label: 'القائمة', selected: _open, ink: ink, onTap: () => setState(() => _open = !_open)),
       ],
     ]);
 
-    return Container(
-      color: pal.g,
+    final bar = Container(
+      decoration: BoxDecoration(
+        color: glass ? alpha(pal.bg, .58) : pal.g,
+        border: glass ? Border(bottom: BorderSide(color: alpha(pal.line, .14), width: 1)) : null,
+      ),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         SizedBox(height: top),
         SizedBox(
@@ -667,7 +714,7 @@ class _SiteHeaderState extends State<SiteHeader> {
                 child: IgnorePointer(
                   child: ValueListenableBuilder<double>(
                     valueListenable: widget.progress!,
-                    builder: (c, v, _) => Align(alignment: Alignment.centerRight, child: FractionallySizedBox(widthFactor: v, child: Container(color: pal.y))),
+                    builder: (c, v, _) => Align(alignment: Alignment.centerRight, child: FractionallySizedBox(widthFactor: v, child: Container(color: glass ? pal.accent : pal.y))),
                   ),
                 ),
               ),
@@ -682,13 +729,13 @@ class _SiteHeaderState extends State<SiteHeader> {
                 ? Container(
                     width: double.infinity,
                     padding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
-                    decoration: BoxDecoration(border: Border(top: BorderSide(color: alpha(const Color(0xFFFFFFFF), .15), width: 2))),
+                    decoration: BoxDecoration(border: Border(top: BorderSide(color: glass ? alpha(pal.fg, .12) : alpha(const Color(0xFFFFFFFF), .15), width: 2))),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       for (final it in menuItems) navLink(it, big: true),
                       const SizedBox(height: 8),
                       Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
                         NBtn(label: 'تصفّح العدد', icon: Icons.menu_book_outlined, kind: BtnKind.coral, small: true, onTap: () => goTo(context, '/read', args: const ReaderArgs())),
-                        if (compact) const _ThemeTextButton(),
+                        if (compact) _ThemeTextButton(ink: ink),
                       ]),
                     ]),
                   )
@@ -696,13 +743,16 @@ class _SiteHeaderState extends State<SiteHeader> {
           ),
       ]),
     );
+    // blur للخلفية الملوّنة اللي ورا الهيدر (في SiteScaffold)
+    return glass ? ClipRect(child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18), child: bar)) : bar;
   }
 }
 
 /// جرس الإشعارات + عدّاد «جديد»
 class _BellButton extends StatelessWidget {
-  const _BellButton({required this.page});
+  const _BellButton({required this.page, required this.ink});
   final String page;
+  final Color ink;
   @override
   Widget build(BuildContext context) {
     final pal = context.pal;
@@ -712,6 +762,7 @@ class _BellButton extends StatelessWidget {
         icon: n > 0 ? Icons.notifications_active_outlined : Icons.notifications_none,
         label: n > 0 ? 'الإشعارات: ${arNum(n)} جديد' : 'الإشعارات',
         selected: page == 'notifications' ? true : null,
+        ink: ink,
         onTap: () => goTo(context, '/notifications'),
       ),
       if (n > 0)
@@ -723,7 +774,7 @@ class _BellButton extends StatelessWidget {
               constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
               padding: const EdgeInsets.symmetric(horizontal: 5),
               alignment: Alignment.center,
-              decoration: BoxDecoration(color: pal.coral, borderRadius: BorderRadius.circular(99), border: Border.all(color: pal.g, width: 2)),
+              decoration: BoxDecoration(color: pal.coral, borderRadius: BorderRadius.circular(99), border: Border.all(color: pal.glass ? pal.bg : pal.g, width: 2)),
               child: Text(n > 9 ? '٩+' : arNum(n), style: bodyStyle(kDeepGreen, 12, w: FontWeight.w700, height: 1.3)),
             ),
           ),
@@ -733,7 +784,8 @@ class _BellButton extends StatelessWidget {
 }
 
 class _ThemeButton extends StatefulWidget {
-  const _ThemeButton();
+  const _ThemeButton({required this.ink});
+  final Color ink;
   @override
   State<_ThemeButton> createState() => _ThemeButtonState();
 }
@@ -748,6 +800,7 @@ class _ThemeButtonState extends State<_ThemeButton> {
         icon: app.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
         label: app.dark ? 'التبديل للوضع الفاتح' : 'التبديل للوضع الداكن',
         turns: _turns.toDouble(),
+        ink: widget.ink,
         onTap: () {
           setState(() => _turns++);
           final box = ctx.findRenderObject() as RenderBox;
@@ -760,7 +813,8 @@ class _ThemeButtonState extends State<_ThemeButton> {
 
 /// زرار الوضع الداكن/الفاتح جوه قائمة الموبايل
 class _ThemeTextButton extends StatelessWidget {
-  const _ThemeTextButton();
+  const _ThemeTextButton({required this.ink});
+  final Color ink;
   @override
   Widget build(BuildContext context) {
     final app = context.app;
@@ -769,7 +823,7 @@ class _ThemeTextButton extends StatelessWidget {
         label: app.dark ? 'الوضع الفاتح' : 'الوضع الداكن',
         icon: app.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
         kind: BtnKind.outline,
-        outlineColor: context.pal.cr,
+        outlineColor: ink,
         small: true,
         onTap: () {
           final box = ctx.findRenderObject() as RenderBox;
@@ -782,8 +836,9 @@ class _ThemeTextButton extends StatelessWidget {
 
 /// زرار الحساب: دايرة بتفتح قائمة (ملفي الشخصي / الإعدادات / الإشعارات / خروج)
 class _Acct extends StatelessWidget {
-  const _Acct({required this.page});
+  const _Acct({required this.page, required this.ink});
   final String page;
+  final Color ink;
 
   Future<void> _menu(BuildContext context) async {
     final app = context.app;
@@ -856,7 +911,7 @@ class _Acct extends StatelessWidget {
       builder: (c, s) {
         final hot = s.hover || current;
         final inner = u == null
-            ? Icon(Icons.person_outline, size: 21, color: hot ? pal.g : pal.cr)
+            ? Icon(Icons.person_outline, size: 21, color: hot ? pal.g : ink)
             : Text(u.name.isEmpty ? '' : u.name.substring(0, 1), style: headStyle(kDeepGreen, 19, height: 1));
         return AnimatedContainer(
           duration: const Duration(milliseconds: 200),
@@ -866,7 +921,7 @@ class _Acct extends StatelessWidget {
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: u != null ? (s.hover ? pal.cr : pal.y) : (hot ? pal.y : const Color(0x00000000)),
-            border: Border.all(color: hot || u != null ? pal.y : pal.cr, width: 2),
+            border: Border.all(color: hot || u != null ? pal.y : ink, width: 2),
           ),
           child: inner,
         );
@@ -881,6 +936,19 @@ class SiteFooter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pal = context.pal;
+    // التطبيق: الشريط السفلي والقائمة فيهم كل الصفحات، فالفوتر سطرين بس من غير اشتراك ولينكات مكرّرة
+    if (kIsApp) {
+      return Container(
+        width: double.infinity,
+        color: pal.g,
+        padding: EdgeInsets.fromLTRB(20, 28, 20, 24 + MediaQuery.of(context).padding.bottom),
+        child: Column(children: [
+          Image.asset(kLogo, height: 44, semanticLabel: 'منظور'),
+          const SizedBox(height: 8),
+          Text('كلية التربية · مشروع التخرج · العدد الأول · نوفمبر ٢٠٢٦', textAlign: TextAlign.center, style: bodyStyle(pal.cr, 14, height: 1.7)),
+        ]),
+      );
+    }
     final u = context.app.user;
     Widget link(String t, VoidCallback f) => Tap(
           onTap: f,
@@ -1048,6 +1116,7 @@ class _SiteScaffoldState extends State<SiteScaffold> {
   @override
   Widget build(BuildContext context) {
     final pal = context.pal;
+    final ambient = pal.glass && widget.background == null; // خلفية ملوّنة ناعمة ورا الزجاج
     final body = widget.fixed ??
         ScrollScope(
           controller: _sc,
@@ -1060,10 +1129,11 @@ class _SiteScaffoldState extends State<SiteScaffold> {
           ),
         );
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
+      value: pal.glass ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light,
       child: Scaffold(
         backgroundColor: widget.background ?? pal.bg,
         body: Stack(children: [
+          if (ambient) Positioned.fill(child: _AmbientGlow(pal: pal)),
           Column(children: [
             SiteHeader(page: widget.page, progress: widget.progress && widget.fixed == null ? _prog : null, onSection: widget.onSection),
             Expanded(
@@ -1081,7 +1151,7 @@ class _SiteScaffoldState extends State<SiteScaffold> {
                       builder: (c, v, _) => AnimatedOpacity(
                         opacity: v ? 1 : 0,
                         duration: const Duration(milliseconds: 300),
-                        child: const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x47000000), Color(0x00000000)]))),
+                        child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(pal.glass ? 0x1A000000 : 0x47000000), const Color(0x00000000)]))),
                       ),
                     ),
                   ),
@@ -1094,4 +1164,27 @@ class _SiteScaffoldState extends State<SiteScaffold> {
       ),
     );
   }
+}
+
+/// بقع ألوان ناعمة (كورال / أصفر / أخضر) ثابتة ورا الصفحة في الوضع الفاتح،
+/// عشان الهيدر ولوح الهيرو الزجاج يبقى فيه حاجة يعملوا لها blur.
+class _AmbientGlow extends StatelessWidget {
+  const _AmbientGlow({required this.pal});
+  final Pal pal;
+
+  Widget _blob(Color c, double size, double a) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(shape: BoxShape.circle, gradient: RadialGradient(colors: [alpha(c, a), alpha(c, 0)])),
+      );
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+        child: Stack(children: [
+          PositionedDirectional(top: -170, end: -60, child: _blob(pal.coral, 540, .30)),
+          PositionedDirectional(top: -130, start: 160, child: _blob(pal.y, 440, .40)),
+          PositionedDirectional(top: 280, start: -200, child: _blob(pal.g2, 540, .20)),
+          PositionedDirectional(bottom: -220, end: 40, child: _blob(pal.coral, 520, .22)),
+        ]),
+      );
 }
